@@ -41,14 +41,19 @@ impl<'a> AppGUI<'a> {
         }
     }
 
-    /// Generate display text for the currently selected sink (including Auto).
-    fn selected_sink_display_text(&self) -> String {
-        if self.selected_sink_index == 0 {
+    /// Generates a display text for the combobox item at combobox index `i`
+    /// (0 = Auto, 1.. = the sink at `sinks[i - 1]`).
+    fn sink_display_text_for_index(
+        sinks: &[std::collections::HashMap<String, String>],
+        i: usize,
+    ) -> String {
+        if i == 0 {
             "Auto\nLet Pipewire decide".to_string()
-        } else if let Some(sink) = self.sinks.get(self.selected_sink_index - 1) {
-            Self::sink_display_text(sink)
         } else {
-            "Invalid".to_string()
+            sinks
+                .get(i - 1)
+                .map(Self::sink_display_text)
+                .unwrap_or_else(|| "Invalid".to_string())
         }
     }
 
@@ -59,6 +64,17 @@ impl<'a> AppGUI<'a> {
         let shown = if text.is_empty() { hint } else { text };
         let content_width = Self::measure_text(ui, shown, egui::TextStyle::Body).width();
         (content_width + TEXT_EDIT_EXTRA_WIDTH).max(MIN_TEXT_EDIT_WIDTH)
+    }
+
+    /// Adds a single-line text edit sized via [`Self::text_edit_width`],
+    /// using `hint` both as the placeholder and for the empty-text width.
+    fn add_text_edit(ui: &mut egui::Ui, text: &mut String, hint: &str) {
+        let width = Self::text_edit_width(ui, text, hint);
+        ui.add(
+            egui::TextEdit::singleline(text)
+                .hint_text(hint)
+                .desired_width(width),
+        );
     }
 
     /// Measures the rendered size of `text` in the given text style, using an
@@ -151,14 +167,7 @@ impl<'a> AppGUI<'a> {
 
         ui.horizontal(|ui| {
             ui.label("Directory:");
-            // Compute the width before the mutable borrow of the text starts.
-            let hint = "Path to IR files";
-            let width = Self::text_edit_width(ui, &self.directory_text, hint);
-            ui.add(
-                egui::TextEdit::singleline(&mut self.directory_text)
-                    .hint_text(hint)
-                    .desired_width(width),
-            );
+            Self::add_text_edit(ui, &mut self.directory_text, "Path to IR files");
             if ui.button("Select").clicked() {
                 // Create file dialog for directory selection
                 let mut dialog = FileDialog::new().set_title("Select IR Files Directory");
@@ -195,13 +204,7 @@ impl<'a> AppGUI<'a> {
 
         ui.horizontal(|ui| {
             ui.label("Device name:");
-            let hint = "Virtual device name";
-            let width = Self::text_edit_width(ui, &self.device_name_text, hint);
-            ui.add(
-                egui::TextEdit::singleline(&mut self.device_name_text)
-                    .hint_text(hint)
-                    .desired_width(width),
-            );
+            Self::add_text_edit(ui, &mut self.device_name_text, "Virtual device name");
 
             let default_value = DEFAULT_VIRTUAL_DEVICE_NAME;
             let trimmed_text = self.device_name_text.trim().to_string();
@@ -225,14 +228,12 @@ impl<'a> AppGUI<'a> {
             // Combobox for sink selection
             let total_items = self.sinks.len() + 1; // +1 for Auto
             egui::ComboBox::from_label("")
-                .selected_text(self.selected_sink_display_text())
+                .selected_text(Self::sink_display_text_for_index(
+                    &self.sinks,
+                    self.selected_sink_index,
+                ))
                 .show_index(ui, &mut self.selected_sink_index, total_items, |i| {
-                    if i == 0 {
-                        "Auto\nLet Pipewire decide".to_string()
-                    } else {
-                        let sink = &self.sinks[i - 1];
-                        Self::sink_display_text(sink)
-                    }
+                    Self::sink_display_text_for_index(&self.sinks, i)
                 });
             // The selection is kept only in the UI state (selected_sink_index);
             // it is copied to the settings when Apply is pressed.
@@ -251,13 +252,7 @@ impl<'a> AppGUI<'a> {
 
         ui.horizontal(|ui| {
             ui.label("Command:");
-            let hint = "No command set";
-            let width = Self::text_edit_width(ui, &self.restart_command_text, hint);
-            ui.add(
-                egui::TextEdit::singleline(&mut self.restart_command_text)
-                    .hint_text(hint)
-                    .desired_width(width),
-            );
+            Self::add_text_edit(ui, &mut self.restart_command_text, "No command set");
 
 
             // Restore the default systemd command into the text field without applying it.
@@ -328,19 +323,22 @@ impl<'a> AppGUI<'a> {
         !self.directory_text.trim().is_empty() && !self.device_name_text.trim().is_empty()
     }
 
+    /// Whether `dir_text` differs from the directory currently applied in
+    /// Settings.
+    fn wav_dir_changed(&self, dir_text: &str) -> bool {
+        match self.settings.borrow().get_wav_directory() {
+            Some(dir) => dir.to_string_lossy().as_ref() != dir_text,
+            None => !dir_text.is_empty(),
+        }
+    }
+
     /// Whether the Apply-managed fields (directory, device name, restart
     /// command, output device) differ from the current Settings. Values are
     /// trimmed before comparison, since Apply trims them when writing.
     fn has_unapplied_changes(&self) -> bool {
         let settings = self.settings.borrow();
 
-        let dir_text = self.directory_text.trim();
-        let dir_changed = match settings.get_wav_directory() {
-            Some(dir) => dir.to_string_lossy().as_ref() != dir_text,
-            None => !dir_text.is_empty(),
-        };
-
-        dir_changed
+        self.wav_dir_changed(self.directory_text.trim())
             || self.selected_output_device_name() != settings.output_device
             || self.device_name_text.trim() != settings.virtual_device_name
             || self.restart_command_text.trim() != settings.service_restart_command
@@ -382,11 +380,10 @@ impl<'a> AppGUI<'a> {
         }
 
         // Whether the directory differs from the applied one; computed before
-        // the settings are overwritten below.
-        let dir_changed = match self.settings.borrow().get_wav_directory() {
-            Some(dir) => dir.to_string_lossy().as_ref() != dir_text,
-            None => true,
-        };
+        // the settings are overwritten below. `dir_text` is non-empty here
+        // (validated above), so the helper's empty-text `None` arm matches
+        // the previous unconditional `true`.
+        let dir_changed = self.wav_dir_changed(&dir_text);
 
         // Write every collected field, then save once.
         {
