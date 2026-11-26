@@ -35,9 +35,9 @@ impl<'a> AppGUI<'a> {
             .map(String::as_str)
             .unwrap_or(node_name);
         if first_line == node_name {
-            return format!("{}", node_name);
+            node_name.to_string()
         } else {
-            return format!("{}\n{}", first_line, node_name);
+            format!("{first_line}\n{node_name}")
         }
     }
 
@@ -77,6 +77,24 @@ impl<'a> AppGUI<'a> {
         );
     }
 
+    /// Renders a button labelled `label` that restores `default_value` into
+    /// `text` when clicked. The button is disabled when the field already
+    /// holds the default (compared trimmed, since Apply writes trimmed values).
+    fn add_default_value_button(
+        ui: &mut egui::Ui,
+        text: &mut String,
+        default_value: &str,
+        label: &str,
+    ) {
+        let at_default = text.trim() == default_value;
+        if ui
+            .add_enabled(!at_default, egui::Button::new(label))
+            .clicked()
+        {
+            *text = default_value.to_string();
+        }
+    }
+
     /// Measures the rendered size of `text` in the given text style, using an
     /// unbounded wrap width so the text is laid out on a single line.
     fn measure_text(ui: &mut egui::Ui, text: &str, text_style: egui::TextStyle) -> egui::Rect {
@@ -99,9 +117,9 @@ impl<'a> AppGUI<'a> {
         egui::Panel::bottom("options_footer")
             .show_separator_line(false)
             .show(ui, |ui| {
-                // Center the row manually: egui's centered/justified layouts
-                // misbehave in a bottom panel, so measure both buttons and
-                // indent the row by half the leftover width.
+                // Center the row manually: a centered main-axis layout would
+                // claim the full remaining height in a bottom panel, so measure
+                // both buttons and indent the row by half the leftover width.
                 let cancel_pad = ui.spacing().button_padding;
                 let cancel_size = Self::measure_text(ui, "Cancel", egui::TextStyle::Body).size()
                     + 2.0 * cancel_pad;
@@ -114,44 +132,28 @@ impl<'a> AppGUI<'a> {
 
                 // Some vertical margin above and below the button row.
                 ui.add_space(8.0);
+                // The row vertically centers its widgets on the Y axis, so
+                // "Cancel" sits centered against the taller "Apply".
                 ui.horizontal(|ui| {
                     if indent > 0.0 {
                         ui.add_space(indent);
                     }
                     // "Apply" sized and styled like the "Create device" button.
-                    ui.style_mut().spacing.button_padding =
+                    ui.spacing_mut().button_padding =
                         egui::vec2(APPLY_BUTTON_PADDING_X, APPLY_BUTTON_PADDING_Y);
                     let apply_response = ui.add_enabled(
                         options_valid && has_changes,
                         egui::Button::new(egui::RichText::new("✔️Apply").heading()),
                     );
+                    // Undo the Apply padding bump so "Cancel" keeps the
+                    // standard look. Cancel must work even with invalid
+                    // fields, so only changes gate it.
+                    ui.spacing_mut().button_padding = cancel_pad;
+                    let cancel_response = ui.add_enabled(has_changes, egui::Button::new("Cancel"));
+
                     if apply_response.clicked() {
                         self.on_apply_options_click();
                     }
-                    // "Cancel" pinned to a manually computed rect, vertically
-                    // centered against Apply (row widgets would baseline-align
-                    // it). The rect is Cancel's measured size, so the justified
-                    // row below cannot stretch it. Cancel must work even with
-                    // invalid fields, so only changes gate it.
-                    let cancel_rect = egui::Rect::from_min_size(
-                        egui::pos2(
-                            apply_response.rect.right() + ui.spacing().item_spacing.x,
-                            apply_response.rect.center().y - 0.5 * cancel_size.y,
-                        ),
-                        cancel_size,
-                    );
-                    let cancel_response = ui
-                        .scope_builder(egui::UiBuilder::new().max_rect(cancel_rect), |ui| {
-                            // Undo the Apply padding bump to match the measured size.
-                            ui.spacing_mut().button_padding = cancel_pad;
-                            if !has_changes {
-                                // Gray, non-interactive Cancel when nothing to discard.
-                                ui.disable();
-                            }
-                            ui.centered_and_justified(|ui| ui.add(egui::Button::new("Cancel")))
-                                .inner
-                        })
-                        .inner;
                     if cancel_response.clicked() {
                         self.on_cancel_options_click();
                     }
@@ -162,6 +164,22 @@ impl<'a> AppGUI<'a> {
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
             .show(ui, |ui| {
+                self.render_directory_section(ui);
+                ui.separator();
+                self.render_device_name_section(ui);
+                ui.separator();
+                self.render_output_device_section(ui);
+                ui.separator();
+                self.render_restart_command_section(ui);
+                ui.separator();
+                self.render_theme_section(ui);
+                self.render_dev_section(ui);
+            });
+    }
+
+    /// Renders the IR files Directory section: the directory text field with
+    /// the Select and Rescan buttons.
+    fn render_directory_section(&mut self, ui: &mut egui::Ui) {
         ui.heading("IR files Directory");
         ui.label("Set the directory containing IR files for surround sound:");
 
@@ -172,13 +190,11 @@ impl<'a> AppGUI<'a> {
                 // Create file dialog for directory selection
                 let mut dialog = FileDialog::new().set_title("Select IR Files Directory");
 
-                // Try to set starting directory from current directory_text if it's a valid path
-                let current_dir = self.directory_text.trim();
-                if !current_dir.is_empty() {
-                    let path = PathBuf::from(current_dir);
-                    if path.exists() && path.is_dir() {
-                        dialog = dialog.set_directory(path);
-                    }
+                // Try to set starting directory from current directory_text;
+                // `is_dir` is false for missing paths and for an empty string.
+                let path = PathBuf::from(self.directory_text.trim());
+                if path.is_dir() {
+                    dialog = dialog.set_directory(path);
                 }
 
                 // Show directory picker dialog
@@ -196,9 +212,11 @@ impl<'a> AppGUI<'a> {
                 self.on_rescan_applied_click();
             }
         });
+    }
 
-        ui.separator();
-
+    /// Renders the Virtual Device Name section: the name text field with the
+    /// Default button.
+    fn render_device_name_section(&mut self, ui: &mut egui::Ui) {
         ui.heading("Virtual Device Name");
         ui.label("Set the name of the virtual audio device that will appear in your system audio settings:");
 
@@ -206,21 +224,20 @@ impl<'a> AppGUI<'a> {
             ui.label("Device name:");
             Self::add_text_edit(ui, &mut self.device_name_text, "Virtual device name");
 
-            let default_value = DEFAULT_VIRTUAL_DEVICE_NAME;
-            let trimmed_text = self.device_name_text.trim().to_string();
-
-            // Default only fills the text field, so it is disabled when the
+            // "Default" only fills the text field, so it is disabled when the
             // field already contains the default value.
-            let default_button_enabled = trimmed_text != default_value;
-            let default_button =
-                ui.add_enabled(default_button_enabled, egui::Button::new("Default"));
-            if default_button.clicked() {
-                self.on_default_device_name_click();
-            }
+            Self::add_default_value_button(
+                ui,
+                &mut self.device_name_text,
+                DEFAULT_VIRTUAL_DEVICE_NAME,
+                "Default",
+            );
         });
+    }
 
-        ui.separator();
-
+    /// Renders the Output Device section: the sink combobox with the Reload
+    /// button.
+    fn render_output_device_section(&mut self, ui: &mut egui::Ui) {
         ui.heading("Output Device");
         ui.label("Select the audio sink where the virtual surround device will output sound:");
         ui.horizontal_top(|ui| {
@@ -242,9 +259,11 @@ impl<'a> AppGUI<'a> {
                 self.refresh_sinks();
             }
         });
+    }
 
-        ui.separator();
-
+    /// Renders the Service Restart Command section: the command text field
+    /// with the "Use systemd" button.
+    fn render_restart_command_section(&mut self, ui: &mut egui::Ui) {
         ui.heading("Service Restart Command");
         ui.label(
             "Command used to restart the audio services when the device is created or removed:",
@@ -254,18 +273,20 @@ impl<'a> AppGUI<'a> {
             ui.label("Command:");
             Self::add_text_edit(ui, &mut self.restart_command_text, "No command set");
 
-
-            // Restore the default systemd command into the text field without applying it.
-            // Disabled when the field already contains exactly the default command.
-            let at_default = self.restart_command_text == DEFAULT_SERVICE_RESTART_COMMAND;
-            let use_systemd_button = ui.add_enabled(!at_default, egui::Button::new("Use systemd"));
-            if use_systemd_button.clicked() {
-                self.restart_command_text = DEFAULT_SERVICE_RESTART_COMMAND.to_string();
-            }
+            // Restore the default systemd command into the text field without
+            // applying it.
+            Self::add_default_value_button(
+                ui,
+                &mut self.restart_command_text,
+                DEFAULT_SERVICE_RESTART_COMMAND,
+                "Use systemd",
+            );
         });
+    }
 
-        ui.separator();
-
+    /// Renders the UI Theme section: theme buttons that are applied and
+    /// persisted immediately on change, so they do not need the Apply button.
+    fn render_theme_section(&mut self, ui: &mut egui::Ui) {
         ui.heading("UI Theme");
         ui.label("Select the application visual theme:");
         let old_preference = self.theme_preference;
@@ -294,26 +315,28 @@ impl<'a> AppGUI<'a> {
             let resolved = resolve_theme(self.theme_preference);
             ui.ctx().set_theme(resolved);
         }
+    }
 
-        if self.settings.borrow().dev_mode {
-            // Developer-only controls
-            ui.separator();
-
-            // Allow running the real restart command even in dev mode.
-            // Runtime-only flag, not persisted to settings.
-            let mut apply_restart = self.settings.borrow().dev_apply_restart_command;
-            if ui
-                .checkbox(&mut apply_restart, "Apply restart command")
-                .changed()
-            {
-                self.settings.borrow_mut().dev_apply_restart_command = apply_restart;
-            }
-
-            if ui.button("Show modal test message").clicked() {
-                self.show_modal("Test Modal", "This is a test message to demonstrate the modal dialog functionality. Click 'Continue' to close this dialog.");
-            }
+    /// Renders the developer-only controls, shown only when dev mode is on.
+    fn render_dev_section(&mut self, ui: &mut egui::Ui) {
+        if !self.settings.borrow().dev_mode {
+            return;
         }
-            });
+        ui.separator();
+
+        // Allow running the real restart command even in dev mode.
+        // Runtime-only flag, not persisted to settings.
+        let mut apply_restart = self.settings.borrow().dev_apply_restart_command;
+        if ui
+            .checkbox(&mut apply_restart, "Apply restart command")
+            .changed()
+        {
+            self.settings.borrow_mut().dev_apply_restart_command = apply_restart;
+        }
+
+        if ui.button("Show modal test message").clicked() {
+            self.show_modal("Test Modal", "This is a test message to demonstrate the modal dialog functionality. Click 'Continue' to close this dialog.");
+        }
     }
 
     /// Validates the editable Options values: the directory and device name
@@ -358,23 +381,14 @@ impl<'a> AppGUI<'a> {
         let dir_text = self.directory_text.trim().to_string();
         let dir_path = PathBuf::from(&dir_text);
 
-        // Verify the directory exists and is readable before applying any
-        // change; on failure the whole apply is cancelled.
-        if !dir_path.exists() {
-            self.show_modal(
-                "Directory Not Found",
-                "The specified directory does not exist.",
-            );
-            return;
-        }
-        if !dir_path.is_dir() {
-            self.show_modal("Not a Directory", "The specified path is not a directory.");
-            return;
-        }
+        // Verify the directory is usable before applying any change: a
+        // single `read_dir` fails (with a descriptive error) for a missing
+        // path, a non-directory, and an unreadable directory, so it covers
+        // the three checks it subsumes. On failure the whole apply is cancelled.
         if let Err(e) = std::fs::read_dir(&dir_path) {
             self.show_modal(
-                "Directory Not Readable",
-                &format!("The specified directory cannot be read: {}", e),
+                "Directory Unusable",
+                &format!("Cannot read directory: {}", e),
             );
             return;
         }
@@ -417,13 +431,6 @@ impl<'a> AppGUI<'a> {
                 }
             }
         }
-    }
-
-    /// Handles the "Default" button click for virtual device name.
-    /// Only fills the text field with the default value; the change is
-    /// saved when Apply is pressed.
-    fn on_default_device_name_click(&mut self) {
-        self.device_name_text = DEFAULT_VIRTUAL_DEVICE_NAME.to_string();
     }
 
     /// Handles the "Cancel" click: resets the Apply-managed UI fields back

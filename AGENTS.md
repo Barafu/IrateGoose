@@ -19,6 +19,7 @@ These are two separate entities; keep the distinction in code, comments, logs, a
 - `cargo test` to run tests
 - `cargo add` to add new dependency
 - Never run `cargo build --release`
+- It is normal for cargo operations to finish instantly. The time alone is not a signal of a problem
 
 ## Testing
 
