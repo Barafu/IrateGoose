@@ -8,12 +8,9 @@ use crate::config_manager::ConfigManager;
 use crate::file_manager::{FileManager, WavFileData, WaveSampleRate};
 use crate::settings::AppSettings;
 use crate::wav_file_index::WavFileIndex;
-use egui_commonmark::{CommonMarkCache, commonmark_str};
+use egui_commonmark::CommonMarkCache;
 use log::{error, warn};
 use std::sync::{Arc, Mutex};
-
-const VERSION: &str = env!("CARGO_PKG_VERSION");
-const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
 
 #[derive(PartialEq, Eq, Clone, Copy)]
 /// Represents the selected tab in the main window.
@@ -69,9 +66,9 @@ pub struct AppGUI<'a> {
     pub(crate) selected_sink_index: usize,
 
     // Cache for rendering markdown help content
-    help_cache: CommonMarkCache,
+    pub(crate) help_cache: CommonMarkCache,
     // Whether to scroll help tab to top on next render
-    help_scroll_to_top: bool,
+    pub(crate) help_scroll_to_top: bool,
 
     // === Modal state ===
     // Whether modal dialog is open
@@ -313,28 +310,6 @@ impl<'a> AppGUI<'a> {
                         ui.label(logline);
                     });
                 });
-            });
-    }
-
-    /// Renders the help tab content.
-    fn render_help(&mut self, ui: &mut egui::Ui) {
-        egui::ScrollArea::vertical()
-            .auto_shrink(false)
-            .show(ui, |ui| {
-                if self.help_scroll_to_top {
-                    ui.scroll_to_cursor(Some(egui::Align::TOP));
-                    self.help_scroll_to_top = false;
-                }
-
-                // About section
-                ui.heading("About");
-                ui.label(format!("Irate Goose v{}", VERSION));
-                ui.hyperlink_to("Home page", REPOSITORY);
-
-                ui.separator();
-
-                // Render the help markdown file
-                commonmark_str!(ui, &mut self.help_cache, "docs/goose_help.md");
             });
     }
 
