@@ -1,10 +1,9 @@
 use eframe::egui;
 use egui_commonmark::commonmark_str;
 
-use super::AppGUI;
+use super::{AppGUI, GITHUB_LINK_TITLE, PROJECT_REPOSITORY};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
 
 /// Width of the description label in the Links section, so the Download and
 /// Copy to clipboard buttons of every row line up vertically.
@@ -48,7 +47,7 @@ impl<'a> AppGUI<'a> {
                 // About section
                 ui.heading("About");
                 ui.label(format!("Irate Goose v{}", VERSION));
-                ui.hyperlink_to("Home page", REPOSITORY);
+                ui.hyperlink_to(GITHUB_LINK_TITLE, PROJECT_REPOSITORY);
 
                 ui.separator();
 

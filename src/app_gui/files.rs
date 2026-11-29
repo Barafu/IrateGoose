@@ -3,7 +3,7 @@ use egui_extras::{Column, TableBuilder};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use super::AppGUI;
+use super::{AppGUI, GITHUB_LINK_TITLE, PROJECT_REPOSITORY};
 use crate::file_manager::{WavFileData, WaveSampleRate};
 use crate::wav_file_index::WavFileIndex;
 use log::info;
@@ -244,14 +244,12 @@ impl<'a> AppGUI<'a> {
 
         if self.all_wav_index.len() == 0 {
             ui.label("");
-            ui.label("Irate Goose needs IR (Impulse Response) files to create a virtual surround sound effect.");
+            ui.label("Irate Goose needs IR files (Impulse Response) to create a virtual surround sound effect.");
             ui.label("No IR files were found in the selected directory.");
+            ui.label("Select the directory with IR files in the Options tab.");
             ui.label("Look at the Help tab for ways to obtain IR files.");
             ui.label("");
-            ui.hyperlink_to(
-                " Irate Goose GitHub",
-                "https://github.com/Barafu/IrateGoose",
-            );
+            ui.hyperlink_to(GITHUB_LINK_TITLE, PROJECT_REPOSITORY);
         } else if self.get_filtered_wav_files().len() == 0 {
             ui.label("");
             ui.label("No .wav files matching this filter were found in the directory.");
