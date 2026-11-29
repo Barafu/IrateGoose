@@ -103,23 +103,36 @@ impl AppSettings {
         Ok(())
     }
 
-    /// Read settings from a file
-    fn read_settings_from_file(path: &std::path::Path) -> Result<Self> {
-        let content = std::fs::read_to_string(path)
-            .with_context(|| format!("Failed to read settings file: {}", path.display()))?;
+    /// Read settings from a file.
+    /// Returns `Ok(None)` if the file does not exist, which is expected on first launch.
+    /// Any other failure to read or parse the file is returned as an error.
+    fn read_settings_from_file(path: &std::path::Path) -> Result<Option<Self>> {
+        let content = match std::fs::read_to_string(path) {
+            Ok(content) => content,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => {
+                return Err(e)
+                    .with_context(|| format!("Failed to read settings file: {}", path.display()));
+            }
+        };
 
         Self::load_from_str(&content)
             .with_context(|| format!("Failed to parse settings TOML: {}", path.display()))
+            .map(Some)
     }
 
-    /// Load settings from the default settings file
-    /// Uses self.dev_mode to determine which file to load from
-    /// The loaded settings will have the same dev_mode as self
-    pub fn load(&self) -> Result<Self> {
+    /// Load settings from the default settings file.
+    /// Returns `Ok(None)` when the file does not exist yet (e.g. on first launch).
+    /// Uses self.dev_mode to determine which file to load from.
+    /// The loaded settings will have the same dev_mode as self.
+    pub fn load(&self) -> Result<Option<Self>> {
         let path = self.default_settings_path()?;
-        let mut settings = Self::read_settings_from_file(&path)?;
+        let mut settings = match Self::read_settings_from_file(&path)? {
+            Some(settings) => settings,
+            None => return Ok(None),
+        };
         settings.dev_mode = self.dev_mode;
-        Ok(settings)
+        Ok(Some(settings))
     }
 
     /// Save settings to the default settings file

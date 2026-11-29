@@ -36,9 +36,14 @@ fn main() {
     let mut temp_settings = AppSettings::default();
     temp_settings.dev_mode = cfg!(debug_assertions);
 
-    // Load application settings using the temp settings to determine path
+    // Load application settings using the temp settings to determine path.
+    // A missing file is expected on first launch; only genuine read errors are warnings.
     let loaded_settings = match temp_settings.load() {
-        Ok(v) => v,
+        Ok(Some(v)) => v,
+        Ok(None) => {
+            log::info!("No settings found, using default settings.");
+            temp_settings
+        }
         Err(e) => {
             log::warn!("Failed to load settings: {}, using defaults", e);
             temp_settings

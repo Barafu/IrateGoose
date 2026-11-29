@@ -245,7 +245,11 @@ impl<'a> AppGUI<'a> {
         if self.all_wav_index.len() == 0 {
             ui.label("");
             ui.label("Irate Goose needs IR files (Impulse Response) to create a virtual surround sound effect.");
-            ui.label("No IR files were found in the selected directory.");
+            if self.settings.borrow().is_wav_directory_set() {
+                ui.label("No IR files were found in the selected directory.");
+            } else {
+                ui.label("No IR files directory is selected.");
+            }
             ui.label("Select the directory with IR files in the Options tab.");
             ui.label("Look at the Help tab for ways to obtain IR files.");
             ui.label("");
